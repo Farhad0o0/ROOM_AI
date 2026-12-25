@@ -1,0 +1,7 @@
+requests
+pywin32
+pynvml
+langgraph
+fastapi
+uvicorn
+pydantic

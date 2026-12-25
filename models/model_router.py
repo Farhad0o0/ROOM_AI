@@ -1,110 +1,154 @@
 """
-Model Router - مدیریت چند مدل محلی با سوییچ آسان
+Model Router - انتخاب و مدیریت مدل‌های LLM
+
+مسئولیت‌ها:
+- تعریف پروفایل مدل‌ها
+- انتخاب تعاملی مدل توسط کاربر
+- کش کردن انتخاب مدل
+- گزارش وضعیت مدل
 """
 
-from dataclasses import dataclass
-from typing import Literal
+import requests
+import logging
 
-from llm.local_llm import LocalLLM
+logger = logging.getLogger(__name__)
 
+# ─────────────────────────────────────────
+# پروفایل مدل‌ها
+# ─────────────────────────────────────────
 
-@dataclass
-class ModelProfile:
-    """پروفایل یک مدل"""
-    name: str
-    vram_mb: int
-    speed_class: Literal["fast", "medium", "slow"]
-    use_for: str  # "daily", "heavy", "voice"
-
-
-# پروفایل مدل‌های ROOM_AI
 MODEL_PROFILES = {
-    "gemma4:12b-it-qat": ModelProfile(
-        name="gemma4:12b-it-qat",
-        vram_mb=8100,
-        speed_class="slow",
-        use_for="heavy",
-    ),
-        "gemma4-8k:latest": ModelProfile(
-        name="gemma4-8k:latest",
-        vram_mb=5200,
-        speed_class="slow",
-        use_for="daily",
-    ),
-    "qwen3:8b": ModelProfile(
-        name="qwen3:8b",
-        vram_mb=5200,
-        speed_class="fast",
-        use_for="daily",
-    ),
-    "qwen3-8b-local": ModelProfile(
-        name="qwen3-8b-local",
-        vram_mb=5200,
-        speed_class="fast",
-        use_for="voice",
-    ),
+    "gemma4:12b-it-qat": {
+        "vram_mb": 8100,
+        "speed": "7-8 tok/s",
+        "task": "تحلیل سنگین، متن طولانی",
+        "description": "باکیفیت‌ترین اما کند روی 8GB VRAM",
+    },
+    "gemma4-8k:latest": {
+        "vram_mb": 8100,
+        "speed": "13 tok/s",
+        "task": "کارهای عمومی",
+        "description": "Gemma 4 نسخه 8K context",
+    },
+    "qwen3:8b": {
+        "vram_mb": 5200,
+        "speed": "46 tok/s",
+        "task": "مکالمه روزمره، دستیار صوتی",
+        "description": "سریع‌ترین، عالی برای real-time",
+    },
+    "qwen3-8b-local": {
+        "vram_mb": 5200,
+        "speed": "46 tok/s",
+        "task": "مکالمه روزمره، دستیار صوتی",
+        "description": "Qwen 3 8B نسخه محلی (GGUF)",
+    },
 }
 
-# پیش‌فرض موقت تا qwen3 آماده شود
-ACTIVE_MODEL = "gemma4-8k:latest"
+# ─────────────────────────────────────────
+# کش انتخاب مدل
+# ─────────────────────────────────────────
+
+_active_model: str | None = None
 
 
-class ModelRouter:
-    """مسیریابی بین مدل‌ها بر اساس نوع درخواست"""
-
-    def __init__(self, active_model: str = ACTIVE_MODEL):
-        self.active_model = active_model
-        self._client = LocalLLM(model=active_model)
-
-    def get_client(self) -> LocalLLM:
-        """کلاینت مدل فعال"""
-        return self._client
-
-    def switch_to(self, model_name: str) -> bool:
-        """
-        سوییچ به مدل دیگر
-        برمی‌گرداند: True اگر موفق
-        """
-        if model_name not in MODEL_PROFILES:
-            raise ValueError(f"Model '{model_name}' not in registry")
-
-        self.active_model = model_name
-        self._client = LocalLLM(model=model_name)
-        return True
-
-    def get_best_for(self, task: str) -> str:
-        """
-        بهترین مدل برای یک task
-        task: "voice" | "daily" | "heavy"
-        """
-        for profile in MODEL_PROFILES.values():
-            if profile.use_for == task:
-                return profile.name
-        return self.active_model
-
-    def status(self) -> dict:
-        """گزارش وضعیت"""
-        return {
-            "active": self.active_model,
-            "available": self._client.list_models(),
-            "profiles": {
-                name: {
-                    "vram_mb": p.vram_mb,
-                    "speed": p.speed_class,
-                    "use_for": p.use_for,
-                }
-                for name, p in MODEL_PROFILES.items()
-            },
-        }
+def get_installed_models() -> list[str]:
+    """مدل‌های نصب‌شده در Ollama را برگردان"""
+    try:
+        r = requests.get("http://localhost:11434/api/tags", timeout=5)
+        r.raise_for_status()
+        return [m["name"] for m in r.json().get("models", [])]
+    except requests.RequestException as exc:
+        logger.error(f"Cannot reach Ollama: {exc}")
+        return []
 
 
-# نمونه singleton
-_router: ModelRouter | None = None
+def select_model_interactive() -> str:
+    """
+    نمایش لیست مدل‌ها و انتخاب توسط کاربر
+
+    Returns:
+        نام مدل انتخاب‌شده
+    """
+    installed = get_installed_models()
+
+    if not installed:
+        print("هیچ مدلی در Ollama نصب نیست!")
+        print("دستور: ollama pull qwen3:8b")
+        return "qwen3:8b"
+
+    # فیلتر مدل‌های شناخته‌شده
+    known = [m for m in installed if m in MODEL_PROFILES]
+    unknown = [m for m in installed if m not in MODEL_PROFILES]
+
+    # نمایش مدل‌ها
+    print()
+    print("  مدل‌های نصب‌شده:")
+    print("  " + "-" * 56)
+
+    all_selectable = known + unknown
+
+    for i, name in enumerate(all_selectable, 1):
+        profile = MODEL_PROFILES.get(name, {})
+        vram = profile.get("vram_mb", 0)
+        speed = profile.get("speed", "؟")
+        task = profile.get("task", "")
+        desc = profile.get("description", "")
+
+        print(f"  [{i}] {name}")
+        print(f"      VRAM: ~{vram}MB | سرعت: {speed} | {task}")
+        if desc:
+            print(f"      {desc}")
+        print()
+
+    # انتخاب
+    while True:
+        try:
+            choice = input(f"  انتخاب مدل [1-{len(all_selectable)}] (پیش‌فرض: 1): ").strip()
+        except (KeyboardInterrupt, EOFError):
+            choice = "1"
+
+        if not choice:
+            choice = "1"
+
+        try:
+            idx = int(choice) - 1
+            if 0 <= idx < len(all_selectable):
+                selected = all_selectable[idx]
+                print(f"\n  >> مدل انتخاب‌شده: {selected}")
+                return selected
+            else:
+                print(f"  عدد بین 1 تا {len(all_selectable)} وارد کنید")
+        except ValueError:
+            print("  لطفاً یک عدد وارد کنید")
 
 
-def get_router() -> ModelRouter:
-    """دریافت router singleton"""
-    global _router
-    if _router is None:
-        _router = ModelRouter()
-    return _router
+def get_active_model() -> str:
+    """
+    مدل فعال را برگردان (بار اول تعاملی انتخاب می‌شود)
+
+    اگر قبلاً انتخاب شده، همان را برمی‌گرداند.
+    """
+    global _active_model
+
+    if _active_model is not None:
+        return _active_model
+
+    _active_model = select_model_interactive()
+    return _active_model
+
+
+def set_active_model(model_name: str):
+    """تنظیم مستقیم مدل (بدون پرسش)"""
+    global _active_model
+    _active_model = model_name
+
+
+def print_model_status(model_name: str):
+    """چاپ اطلاعات مدل"""
+    profile = MODEL_PROFILES.get(model_name, {})
+    print()
+    print(f"  مدل فعال: {model_name}")
+    print(f"  VRAM تقریبی: ~{profile.get('vram_mb', '?')}MB")
+    print(f"  سرعت مورد انتظار: {profile.get('speed', '?')}")
+    print(f"  کاربرد: {profile.get('task', 'عمومی')}")
+    print()
