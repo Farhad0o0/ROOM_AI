@@ -1,0 +1,6 @@
+{"timestamp": "2026-12-24T19:18:23.281051", "agent": "file_agent", "action": "file.read", "level": 0, "granted": true, "details": {}}
+{"timestamp": "2026-12-24T19:18:23.281654", "agent": "file_agent", "action": "file.delete", "level": 3, "granted": false, "details": {"reason": "insufficient_level", "required": "HIGH", "agent_max": "MEDIUM"}}
+{"timestamp": "2026-12-24T19:18:23.282169", "agent": "voice_agent", "action": "file.delete", "level": 3, "granted": true, "details": {"reason": "user_confirmation", "approved": true}}
+{"timestamp": "2026-12-24T19:18:23.282452", "agent": "voice_agent", "action": "system.shutdown", "level": 4, "granted": false, "details": {"reason": "insufficient_level", "required": "CRITICAL", "agent_max": "HIGH"}}
+{"timestamp": "2026-12-24T19:18:23.283568", "agent": "voice_agent", "action": "app.launch", "level": 1, "granted": false, "details": {"reason": "kill_switch_active"}}
+{"timestamp": "2026-12-24T19:18:23.283915", "agent": "voice_agent", "action": "app.launch", "level": 1, "granted": true, "details": {}}
