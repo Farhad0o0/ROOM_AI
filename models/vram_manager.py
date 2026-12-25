@@ -26,12 +26,12 @@ from typing import Optional, Callable, Any
 from queue import Queue
 
 # torch اختیاری است - اگر نصب نباشد، از nvidia-smi استفاده می‌شود
-try:
-    import torch
-    TORCH_AVAILABLE = True
-except ImportError:
-    TORCH_AVAILABLE = False
-    torch = None
+#try:
+#    import torch
+#    TORCH_AVAILABLE = True
+#except ImportError:
+#    TORCH_AVAILABLE = False
+#    torch = None
 
 logger = logging.getLogger(__name__)
 
@@ -280,26 +280,26 @@ class VRAMManager:
         if not status.loaded:
             return False
 
-        try:
-            # فراخوانی callback کاربر
-            if status.info.unload_callback:
-                status.info.unload_callback(status.instance)
+        # try:
+        #     # فراخوانی callback کاربر
+        #     if status.info.unload_callback:
+        #         status.info.unload_callback(status.instance)
 
-            # آزادسازی حافظه GPU (اگر torch موجود باشد)
-            if TORCH_AVAILABLE and torch.cuda.is_available():
-                del status.instance
-                torch.cuda.empty_cache()
+        #     # آزادسازی حافظه GPU (اگر torch موجود باشد)
+        #     if TORCH_AVAILABLE and torch.cuda.is_available():
+        #         del status.instance
+        #         torch.cuda.empty_cache()
 
-            status.instance = None
-            status.loaded = False
+        #     status.instance = None
+        #     status.loaded = False
 
-            self._stats["total_unloads"] += 1
-            logger.info(f"Model unloaded: {name}")
-            return True
+        #     self._stats["total_unloads"] += 1
+        #     logger.info(f"Model unloaded: {name}")
+        #     return True
 
-        except Exception as exc:
-            logger.error(f"Failed to unload model '{name}': {exc}")
-            return False
+        # except Exception as exc:
+        #     logger.error(f"Failed to unload model '{name}': {exc}")
+        #     return False
 
     # ─────────────────────────────────────────
     # مدیریت فضای VRAM
@@ -377,16 +377,16 @@ class VRAMManager:
             return info["total_mb"]
 
         # Fallback: torch (هزینه ~400MB context)
-        if TORCH_AVAILABLE and torch.cuda.is_available():
-            try:
-                props = torch.cuda.get_device_properties(0)
-                total_bytes = getattr(props, "total_memory", None)
-                if total_bytes is None:
-                    total_bytes = getattr(props, "total_mem", None)
-                if total_bytes:
-                    return float(total_bytes) / (1024 ** 2)
-            except Exception as exc:
-                logger.debug(f"torch get_device_properties failed: {exc}")
+        # if TORCH_AVAILABLE and torch.cuda.is_available():
+        #     try:
+        #         props = torch.cuda.get_device_properties(0)
+        #         total_bytes = getattr(props, "total_memory", None)
+        #         if total_bytes is None:
+        #             total_bytes = getattr(props, "total_mem", None)
+        #         if total_bytes:
+        #             return float(total_bytes) / (1024 ** 2)
+        #     except Exception as exc:
+        #         logger.debug(f"torch get_device_properties failed: {exc}")
 
         # آخرین راه‌حل: فرض RTX 4060
         return 8192.0
@@ -399,12 +399,12 @@ class VRAMManager:
             return info["free_mb"]
 
         # Fallback: torch
-        if TORCH_AVAILABLE and torch.cuda.is_available():
-            try:
-                free_bytes, _ = torch.cuda.mem_get_info()
-                return float(free_bytes) / (1024 ** 2)
-            except Exception as exc:
-                logger.debug(f"torch mem_get_info failed: {exc}")
+        # if TORCH_AVAILABLE and torch.cuda.is_available():
+        #     try:
+        #         free_bytes, _ = torch.cuda.mem_get_info()
+        #         return float(free_bytes) / (1024 ** 2)
+        #     except Exception as exc:
+        #         logger.debug(f"torch mem_get_info failed: {exc}")
 
         return 0.0
 
@@ -600,10 +600,10 @@ class VRAMManager:
 # تابع کمکی برای تست سریع
 # ─────────────────────────────────────────────
 
-def create_test_model() -> Any:
-    """ساخت یک مدل ساختگی برای تست"""
-    print("  [Loader] Model loaded on GPU: cuda:0")
-    return {"model": "test", "device": "cuda:0" if TORCH_AVAILABLE else "cpu"}
+# def create_test_model() -> Any:
+#     """ساخت یک مدل ساختگی برای تست"""
+#     print("  [Loader] Model loaded on GPU: cuda:0")
+#     return {"model": "test", "device": "cuda:0" if TORCH_AVAILABLE else "cpu"}
 
 
 def test_vram_manager():
@@ -617,7 +617,7 @@ def test_vram_manager():
         size=ModelSize.SMALL,
         priority=ModelPriority.HIGH,
         estimated_vram_mb=500,
-        loader=create_test_model,
+        #loader=create_test_model,
     )
 
     manager.register_model(info)

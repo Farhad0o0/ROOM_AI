@@ -16,12 +16,13 @@ logger = logging.getLogger(__name__)
 # تخمین VRAM مصرفی مدل‌ها (مگابایت) - بر اساس Q4_K_M
 MODEL_VRAM_ESTIMATES = {
     "gemma4:12b-it-qat": 8100,
+    "gemma4-8k:latest": 5200,
     "qwen3:8b": 5200,
     "qwen3:4b": 2600,
 }
 
 
-def register_llm_model(manager: VRAMManager, model_name: str = "gemma4:12b-it-qat") -> bool:
+def register_llm_model(manager: VRAMManager, model_name: str = "gemma4-8k:latest") -> bool:
     """
     ثبت مدل LLM در VRAM Manager
 

@@ -25,6 +25,12 @@ MODEL_PROFILES = {
         speed_class="slow",
         use_for="heavy",
     ),
+        "gemma4-8k:latest": ModelProfile(
+        name="gemma4-8k:latest",
+        vram_mb=5200,
+        speed_class="slow",
+        use_for="daily",
+    ),
     "qwen3:8b": ModelProfile(
         name="qwen3:8b",
         vram_mb=5200,

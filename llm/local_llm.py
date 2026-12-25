@@ -15,7 +15,7 @@ class LocalLLM:
 
     def __init__(
         self,
-        model: str = "gemma4:12b-it-qat",
+        model: str = "gemma4-8k:latest",
         host: str = "http://localhost:11434",
         temperature: float = 0.7,
         timeout: float = 120.0,
@@ -63,6 +63,7 @@ class LocalLLM:
             "stream": stream,
             "options": {
                 "temperature": temperature if temperature is not None else self.temperature,
+                "num_ctx": 8192,  # محدود به 8K context
             },
         }
 
