@@ -1,9 +1,23 @@
+import os
+from typing import Dict, Any
+
 from core.base_agent import BaseAgent
-import psutil
 import platform
 import socket
 import uuid
 from datetime import datetime
+
+try:
+    import psutil
+except ImportError:  # pragma: no cover - depends on environment
+    psutil = None
+
+
+def _require_psutil():
+    if psutil is None:
+        raise RuntimeError("psutil is required for this operation")
+    return psutil
+
 
 class SystemAgent(BaseAgent):
     def __init__(self):
@@ -18,9 +32,7 @@ class SystemAgent(BaseAgent):
 
     def _check_dependencies(self):
         """Check for required dependencies"""
-        try:
-            import psutil
-        except ImportError:
+        if psutil is None:
             self.update_status("offline")
             print("System agent requires psutil - installation failed")
             return
@@ -39,6 +51,7 @@ class SystemAgent(BaseAgent):
 
     def _get_system_info(self) -> Dict[str, Any]:
         """Get system information"""
+        psutil = _require_psutil()
         return {
             "os": platform.system(),
             "version": platform.version(),
@@ -52,15 +65,26 @@ class SystemAgent(BaseAgent):
 
     def _get_network_info(self) -> Dict[str, Any]:
         """Get network information"""
+        psutil = _require_psutil()
+        addrs = psutil.net_if_addrs()
+        gateway = "N/A"
+        mac_address = "N/A"
+        for iface, iface_addrs in addrs.items():
+            for addr in iface_addrs:
+                if addr.family == socket.AF_INET and gateway == "N/A":
+                    gateway = addr.address
+                if addr.family == socket.AF_LINK and mac_address == "N/A":
+                    mac_address = addr.address
         return {
             "ip_address": socket.gethostbyname(socket.gethostname()),
-            "gateway": psutil.net_if_addrs().get("Wi-Fi", [])[0][1] if "Wi-Fi" in psutil.net_if_addrs() else "N/A",
-            "mac_address": psutil.net_if_addrs().get("Wi-Fi", [])[0][4] if "Wi-Fi" in psutil.net_if_addrs() else "N/A",
-            "connected": any(psutil.net_if_addrs().keys())
+            "gateway": gateway,
+            "mac_address": mac_address,
+            "connected": bool(addrs)
         }
 
     def _get_hardware_info(self) -> Dict[str, Any]:
         """Get hardware information"""
+        psutil = _require_psutil()
         return {
             "cpu_cores": psutil.cpu_count(logical=False),
             "memory": {"total": psutil.virtual_memory().total // 1024 ** 3, "available": psutil.virtual_memory().available // 1024 ** 3},

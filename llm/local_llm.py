@@ -57,7 +57,7 @@ class LocalLLM:
     def __init__(
         self,
         model: str,
-        host: str = "",
+        host: str = "http://localhost:11434",
         temperature: float = 0.6,
         timeout: float = 120.0,
     ):
@@ -81,6 +81,14 @@ class LocalLLM:
         """آیا Ollama در دسترس است؟"""
         try:
             r = self._session.get(f"{self.host}/api/tags", timeout=3)
+            return r.status_code == 200
+        except requests.RequestException:
+            return False
+
+    def check_connection(self) -> bool:
+        """بررسی در دسترس بودن Ollama (نسخه API)"""
+        try:
+            r = self._session.get(f"{self.host}/api/version", timeout=3)
             return r.status_code == 200
         except requests.RequestException:
             return False
@@ -200,3 +208,11 @@ class LocalLLM:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         return self.chat(messages)
+
+    def stream(self, prompt: str, system: str | None = None):
+        """جریان استریمی یک prompt: token به token"""
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        return self.chat(messages, stream=True)

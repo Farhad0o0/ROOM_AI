@@ -117,9 +117,43 @@ INPUT_CLICK = Action(
     category="input",
 )
 
+# CLI / سیستم اطلاعات پایه (بدون نیاز به تأیید جداگانه)
+SYSTEM_INFO = Action(
+    name="system.info",
+    level=PermissionLevel.LOW,
+    description="جمع‌آوری اطلاعات سیستم",
+    requires_confirmation=False,
+    category="system",
+)
+
+SYSTEM_NETWORK = Action(
+    name="system.network",
+    level=PermissionLevel.LOW,
+    description="جمع‌آوری اطلاعات شبکه",
+    requires_confirmation=False,
+    category="system",
+)
+
+SYSTEM_HARDWARE = Action(
+    name="system.hardware",
+    level=PermissionLevel.LOW,
+    description="جمع‌آوری اطلاعات سختافزار",
+    requires_confirmation=False,
+    category="system",
+)
+
+LLM_GENERATE = Action(
+    name="llm.generate",
+    level=PermissionLevel.LOW,
+    description="تولید متن از مدل محلی",
+    requires_confirmation=False,
+    category="llm",
+)
+
 # همه Actionها در یک لیست
 ALL_ACTIONS = [
     FILE_READ, FILE_WRITE, FILE_DELETE,
     APP_LAUNCH, APP_CLOSE, SYSTEM_COMMAND, SYSTEM_SHUTDOWN,
     NETWORK_REQUEST, INPUT_TYPE, INPUT_CLICK,
+    SYSTEM_INFO, SYSTEM_NETWORK, SYSTEM_HARDWARE, LLM_GENERATE,
 ]

@@ -2,59 +2,38 @@
 Model Router - انتخاب و مدیریت مدل‌های LLM
 
 مسئولیت‌ها:
-- تعریف پروفایل مدل‌ها
+- تعریف پروفایل مدل‌ها (منابع مشترک: llm.local_llm.MODEL_PROFILES)
 - انتخاب تعاملی مدل توسط کاربر
 - کش کردن انتخاب مدل
 - گزارش وضعیت مدل
+- ارائه یک واجهة یکسان (Router) برای سرویس‌دهندگان
 """
 
 import requests
 import logging
 
+from llm.local_llm import MODEL_PROFILES
+
 logger = logging.getLogger(__name__)
 
-# ─────────────────────────────────────────
-# پروفایل مدل‌ها
-# ─────────────────────────────────────────
-
-MODEL_PROFILES = {
-    "gemma4:12b-it-qat": {
-        "vram_mb": 8100,
-        "speed": "7-8 tok/s",
-        "task": "تحلیل سنگین، متن طولانی",
-        "description": "باکیفیت‌ترین اما کند روی 8GB VRAM",
-    },
-    "gemma4-8k:latest": {
-        "vram_mb": 8100,
-        "speed": "13 tok/s",
-        "task": "کارهای عمومی",
-        "description": "Gemma 4 نسخه 8K context",
-    },
-    "qwen3:8b": {
-        "vram_mb": 5200,
-        "speed": "46 tok/s",
-        "task": "مکالمه روزمره، دستیار صوتی",
-        "description": "سریع‌ترین، عالی برای real-time",
-    },
-    "qwen3-8b-local": {
-        "vram_mb": 5200,
-        "speed": "46 tok/s",
-        "task": "مکالمه روزمره، دستیار صوتی",
-        "description": "Qwen 3 8B نسخه محلی (GGUF)",
-    },
-}
+# منبع مشترک پروفایل‌ها (re-export برای سازگاری با imports قبلی)
+MODEL_PROFILES = MODEL_PROFILES
 
 # ─────────────────────────────────────────
 # کش انتخاب مدل
 # ─────────────────────────────────────────
 
-_active_model: str | None = None
+_active_model = None
+_router = None
+
+# مسیر پیش‌فرض Ollama
+OLLAMA_HOST = "http://localhost:11434"
 
 
 def get_installed_models() -> list[str]:
     """مدل‌های نصب‌شده در Ollama را برگردان"""
     try:
-        r = requests.get("http://localhost:11434/api/tags", timeout=5)
+        r = requests.get(f"{OLLAMA_HOST}/api/tags", timeout=5)
         r.raise_for_status()
         return [m["name"] for m in r.json().get("models", [])]
     except requests.RequestException as exc:
@@ -152,3 +131,56 @@ def print_model_status(model_name: str):
     print(f"  سرعت مورد انتظار: {profile.get('speed', '?')}")
     print(f"  کاربرد: {profile.get('task', 'عمومی')}")
     print()
+
+
+# ─────────────────────────────────────────
+# Router (واجهة یکسان)
+# ─────────────────────────────────────────
+
+class Router:
+    """واجهة یکسان برای مدل و کلاینت Ollama"""
+
+    def __init__(self, active_model: str = None):
+        self.active_model = active_model if active_model is not None else _active_model
+
+    def status(self) -> dict:
+        available = get_installed_models()
+        profiles = {name: dict(info) for name, info in MODEL_PROFILES.items()}
+        return {
+            "active": self.active_model,
+            "available": available,
+            "profiles": profiles,
+        }
+
+    def get_best_for(self, task: str) -> str:
+        """بهترین مدل برای یک task (voice/daily → سریع، heavy → قدرتمند)"""
+        candidates = list(MODEL_PROFILES.keys())
+        if task in ("voice", "daily"):
+            for name in candidates:
+                if "qwen3" in name:
+                    return name
+        else:
+            for name in candidates:
+                if "gemma" in name:
+                    return name
+        return candidates[0] if candidates else None
+
+    def get_client(self):
+        """ساخت یک کلاینت LocalLLM برای مدل فعال"""
+        from llm.local_llm import LocalLLM
+
+        model = self.active_model
+        if model is None:
+            model = get_active_model()
+        return LocalLLM(model=model)
+
+
+_router = None
+
+
+def get_router() -> Router:
+    """دریافت شیء Router (singleton)"""
+    global _router
+    if _router is None:
+        _router = Router()
+    return _router

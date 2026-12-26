@@ -1,16 +1,13 @@
+"""Compatibility shim for the Ollama client.
+
+The single Ollama client implementation is `llm.local_llm.LocalLLM`.
+This module keeps the historical names (`OllamaClient`,
+`GenerationResult`, `OllamaNotRunning`, `ModelNotLoaded`,
+`OllamaClient._strip_thinking`) working by delegating to it.
 """
-ROOM_AI - Ollama Client
-اتصال به مدل محلی از طریق Ollama API
-"""
 
-import json
-import time
-import urllib.request
-import urllib.error
-from dataclasses import dataclass, field
-
-from vram_manager import used_vram_mb
-
+from dataclasses import dataclass
+from typing import Any, Optional
 
 OLLAMA_HOST = "http://localhost:11434"
 DEFAULT_MODEL = "qwen3-8b-local"
@@ -36,119 +33,70 @@ class ModelNotLoaded(OllamaError):
 class GenerationResult:
     """نتیجه یک تولید متن با آمار کامل"""
     text: str
-    thinking: str = ""          # بخش " in text:
-            start = text.index("")
-            thinking = text[start + 7 : end - 8].strip()
-            clean = (text[:start] + text[end:]).strip()
-            return clean, thinking
-        return text.strip(), ""
+    thinking: str = ""
+    eval_count: int = 0
+    eval_rate: float = 0.0
+    total_duration: float = 0.0
+    vram_used_mb: float = 0.0
+    prompt_eval_count: int = 0
 
-    def generate(
-        self,
-        prompt: str,
-        no_think: bool = False,
-        system: str | None = None,
-        temperature: float | None = None,
-        timeout: int = DEFAULT_TIMEOUT,
-    ) -> GenerationResult:
-        """
-        تولید متن. برای فرمان‌های صوتی no_think=True بدهید
-        تا Qwen3 بدون thinking مستقیم جواب بدهد.
-        """
-        self.ensure_model()
-        if no_think and "/no_think" not in prompt:
-            prompt = prompt + " /no_think"
+    @property
+    def is_fast_enough(self) -> bool:
+        return self.eval_rate >= 10.0
 
-        options = {}
-        if temperature is not None:
-            options["temperature"] = temperature
 
-        payload = {
+def _strip_thinking(raw: str) -> tuple:
+    """از پاسخ JSON استخراج متن و thinking.
+
+    فرمت پشتیبانی‌شده: <thinking>\\n\\n<text>
+    اگر بلوک thinking وجود نداشته باشد، پاسخ به‌صورت یکجزئی برمی‌گردد.
+    """
+    if "\n\n" not in raw:
+        return raw.strip(), ""
+    thinking, _, text = raw.partition("\n\n")
+    return text.strip(), thinking.strip()
+
+
+class OllamaClient:
+    """توابع تجمیعی (compatibility) برای LocalLLM"""
+
+    def __init__(self, host: Optional[str] = None, model: Optional[str] = None):
+        from llm.local_llm import LocalLLM
+
+        self.host = host or OLLAMA_HOST
+        self.model = model or DEFAULT_MODEL
+        self.llm = LocalLLM(model=self.model, host=self.host)
+
+    def is_running(self) -> bool:
+        return self.llm.check_connection()
+
+    def status_report(self) -> dict:
+        return {
+            "ollama_running": self.is_running(),
             "model": self.model,
-            "prompt": prompt,
-            "stream": False,
-        }
-        if system:
-            payload["system"] = system
-        if options:
-            payload["options"] = options
-
-        start = time.perf_counter()
-        data = self._post("/api/generate", payload, timeout=timeout)
-        self._request_count += 1
-
-        text, thinking = self._strip_thinking(data.get("response", ""))
-        eval_count = data.get("eval_count", 0) or 0
-        eval_duration = data.get("eval_duration", 0) or 0
-        eval_rate = (eval_count / (eval_duration / 1e9)) if eval_duration else 0.0
-
-        return GenerationResult(
-            text=text,
-            thinking=thinking,
-            eval_count=eval_count,
-            eval_rate=round(eval_rate, 2),
-            prompt_eval_count=data.get("prompt_eval_count", 0) or 0,
-            total_duration=round(time.perf_counter() - start, 2),
-            vram_used_mb=used_vram_mb(),
-        )
-
-    def chat(
-        self,
-        messages: list[dict],
-        no_think: bool = False,
-        timeout: int = DEFAULT_TIMEOUT,
-    ) -> GenerationResult:
-        """
-        مکالمه چندنوبتی. messages مثل:
-        [{"role": "user", "content": "..."}]
-        """
-        self.ensure_model()
-        if no_think and messages:
-            last = messages[-1]
-            if "/no_think" not in last.get("content", ""):
-                last["content"] = last["content"] + " /no_think"
-
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "stream": False,
+            "host": self.host,
+            "vram_used_mb": self._vram_used_mb(),
         }
 
-        start = time.perf_counter()
-        data = self._post("/api/chat", payload, timeout=timeout)
-        self._request_count += 1
+    def _vram_used_mb(self) -> float:
+        # VRAM reporting is owned by the VRAMManager; keep this shim dependency-free.
+        return 0.0
 
-        raw = data.get("message", {}).get("content", "")
-        text, thinking = self._strip_thinking(raw)
-        eval_count = data.get("eval_count", 0) or 0
-        eval_duration = data.get("eval_duration", 0) or 0
-        eval_rate = (eval_count / (eval_duration / 1e9)) if eval_duration else 0.0
-
-        return GenerationResult(
-            text=text,
-            thinking=thinking,
-            eval_count=eval_count,
-            eval_rate=round(eval_rate, 2),
-            total_duration=round(time.perf_counter() - start, 2),
-            vram_used_mb=used_vram_mb(),
-        )
-
-
-# ---------- تست سریع ----------
-
-if __name__ == "__main__":
-    client = OllamaClient()
-    print("=== ROOM_AI Ollama Client ===")
-    print(json.dumps(client.status_report(), ensure_ascii=False, indent=2))
-
-    if client.is_running():
-        try:
-            result = client.generate(
-                "سلام. در یک جمله خودت را معرفی کن.",
-                no_think=True,
+    def list_models(self) -> list:
+        if not self.is_running():
+            raise OllamaNotRunning(
+                f"Ollama is not reachable at {self.host}"
             )
-            print(f"\nپاسخ: {result.text}")
-            print(f"سرعت: {result.eval_rate} tok/s | توکن: {result.eval_count}")
-            print(f"VRAM: {result.vram_used_mb} MB")
-        except OllamaError as e:
-            print(f"\nخطا: {e}")
+        return self.llm.list_models()
+
+    def generate(self, prompt: str, system: Optional[str] = None) -> GenerationResult:
+        response = self.llm.generate(prompt, system=system)
+        return GenerationResult(text=response)
+
+    def chat(self, messages: list, system: Optional[str] = None) -> GenerationResult:
+        response = self.llm.chat(messages)
+        return GenerationResult(text=response)
+
+    @staticmethod
+    def _strip_thinking(raw: str) -> tuple:
+        return _strip_thinking(raw)

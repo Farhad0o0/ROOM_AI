@@ -159,6 +159,9 @@ class VRAMManager:
         Returns:
             True اگر با موفقیت ثبت شد
         """
+        if not callable(info.loader):
+            raise ValueError(f"Model '{info.name}' must have a callable loader")
+
         with self._lock:
             if info.name in self._registry:
                 logger.warning(f"Model '{info.name}' already registered, overwriting")
@@ -280,26 +283,19 @@ class VRAMManager:
         if not status.loaded:
             return False
 
-        # try:
-        #     # فراخوانی callback کاربر
-        #     if status.info.unload_callback:
-        #         status.info.unload_callback(status.instance)
+        if status.info.unload_callback is not None:
+            try:
+                status.info.unload_callback(status.instance)
+            except Exception as exc:
+                logger.warning(f"unload_callback failed for '{name}': {exc}")
 
-        #     # آزادسازی حافظه GPU (اگر torch موجود باشد)
-        #     if TORCH_AVAILABLE and torch.cuda.is_available():
-        #         del status.instance
-        #         torch.cuda.empty_cache()
+        status.instance = None
+        status.loaded = False
+        status.last_used = 0.0
 
-        #     status.instance = None
-        #     status.loaded = False
-
-        #     self._stats["total_unloads"] += 1
-        #     logger.info(f"Model unloaded: {name}")
-        #     return True
-
-        # except Exception as exc:
-        #     logger.error(f"Failed to unload model '{name}': {exc}")
-        #     return False
+        self._stats["total_unloads"] += 1
+        logger.info(f"Model unloaded: {name}")
+        return True
 
     # ─────────────────────────────────────────
     # مدیریت فضای VRAM
@@ -310,6 +306,19 @@ class VRAMManager:
         آیا فضای کافی برای بارگذاری این مدل هست؟
         اگر نباشد، مدل‌های قدیمی را آزاد می‌کند.
         """
+        # مدل MEDIUM: حداکثر تعداد هم‌زمان
+        if info.size == ModelSize.MEDIUM:
+            medium_count = sum(
+                1 for s in self._registry.values()
+                if s.loaded and s.info.size == ModelSize.MEDIUM
+            )
+            if medium_count >= self.max_medium_models:
+                logger.error(
+                    f"Cannot load MEDIUM model '{info.name}': "
+                    f"{medium_count}/{self.max_medium_models} already loaded"
+                )
+                return False
+
         needed_mb = info.estimated_vram_mb
         free_mb = self._get_free_vram_mb()
 
@@ -328,7 +337,9 @@ class VRAMManager:
         with self._lock:
             candidates = [
                 s for s in self._registry.values()
-                if s.loaded and s.info.priority != ModelPriority.CRITICAL
+                if s.loaded
+                and s.info.priority != ModelPriority.CRITICAL
+                and (time.time() - s.last_used) >= self.idle_timeout
             ]
 
             # بر اساس زمان آخرین استفاده مرتب کن (قدیمی‌ترین اول)
@@ -361,10 +372,11 @@ class VRAMManager:
             and s.last_used < time.time() - self.idle_timeout
         ]
 
-        if critical_candidates:
-            oldest = min(critical_candidates, key=lambda s: s.last_used)
-            logger.warning(f"Evicting idle CRITICAL model: {oldest.info.name}")
-            self._unload_model(oldest.info.name)
+        for status in sorted(critical_candidates, key=lambda s: s.last_used):
+            if free_mb >= needed_mb:
+                break
+            logger.warning(f"Evicting idle CRITICAL model: {status.info.name}")
+            self._unload_model(status.info.name)
             free_mb = self._get_free_vram_mb()
 
         return free_mb >= needed_mb
@@ -408,7 +420,7 @@ class VRAMManager:
 
         return 0.0
 
-    def _get_used_vram_mb(self) -> int:
+    def _get_used_vram_mb(self) -> float:
         """مصرف VRAM توسط مدل‌های لود شده (تخمین)"""
         with self._lock:
             total = sum(
@@ -416,9 +428,9 @@ class VRAMManager:
                 for s in self._registry.values()
                 if s.loaded
             )
-            return total
+            return float(total)
 
-    def used_vram_mb(self) -> int:
+    def used_vram_mb(self) -> float:
         """Public API: total estimated VRAM of currently loaded models (MB)."""
         return self._get_used_vram_mb()
 
@@ -611,13 +623,16 @@ def test_vram_manager():
     manager = VRAMManager(idle_timeout=2.0, cleanup_interval=1.0)
 
     # ثبت یک مدل تستی
+    def _test_loader():
+        return {"model": "test_model"}
+
     info = ModelInfo(
         name="test_model",
         model_id="test/model",
         size=ModelSize.SMALL,
         priority=ModelPriority.HIGH,
         estimated_vram_mb=500,
-        #loader=create_test_model,
+        loader=_test_loader,
     )
 
     manager.register_model(info)

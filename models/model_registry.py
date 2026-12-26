@@ -50,7 +50,7 @@ def register_llm_model(manager: VRAMManager, model_name: str = "gemma4-8k:latest
     estimated = MODEL_VRAM_ESTIMATES.get(model_name, 6000)
 
     info = ModelInfo(
-        name="local_llm",
+        name=model_name,
         model_id=model_name,
         size=ModelSize.LARGE if estimated > 4000 else ModelSize.MEDIUM,
         priority=ModelPriority.HIGH,
